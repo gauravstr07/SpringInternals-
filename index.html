@@ -1,0 +1,1403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Spring Internals — Interview Deep Dive</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500;600&family=IBM+Plex+Serif:ital,wght@0,400;1,400&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0d0d0d;
+    --surface: #141414;
+    --border: #222;
+    --border-light: #2a2a2a;
+    --text: #e8e8e8;
+    --text-muted: #777;
+    --text-dim: #444;
+    --accent: #e8c547;
+    --accent-dim: rgba(232,197,71,0.08);
+    --red: #e05c5c;
+    --green: #5ce07a;
+    --blue: #5c9ee0;
+    --mono: 'IBM Plex Mono', monospace;
+    --sans: 'IBM Plex Sans', sans-serif;
+    --serif: 'IBM Plex Serif', serif;
+  }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ── LAYOUT ── */
+  .layout { display: flex; min-height: 100vh; }
+
+  /* ── SIDEBAR ── */
+  .sidebar {
+    width: 240px;
+    flex-shrink: 0;
+    position: fixed;
+    top: 0; left: 0;
+    height: 100vh;
+    overflow-y: auto;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 24px 0;
+    z-index: 100;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+
+  .sidebar-header {
+    padding: 0 20px 20px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 16px;
+  }
+
+  .sidebar-title {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--accent);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .sidebar-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+
+  .nav-section-label {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    padding: 12px 20px 4px;
+  }
+
+  .nav-link {
+    display: block;
+    padding: 6px 20px;
+    font-size: 12px;
+    color: var(--text-muted);
+    text-decoration: none;
+    transition: color 0.15s, background 0.15s;
+    border-left: 2px solid transparent;
+  }
+
+  .nav-link:hover { color: var(--text); background: rgba(255,255,255,0.03); }
+  .nav-link.active { color: var(--accent); border-left-color: var(--accent); background: var(--accent-dim); }
+
+  /* ── MAIN ── */
+  .main {
+    margin-left: 240px;
+    flex: 1;
+    max-width: 860px;
+    padding: 60px 48px;
+  }
+
+  /* ── HERO ── */
+  .hero {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 40px;
+    margin-bottom: 56px;
+  }
+
+  .hero-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 16px;
+  }
+
+  .hero h1 {
+    font-family: var(--serif);
+    font-size: clamp(28px, 4vw, 42px);
+    font-weight: 400;
+    line-height: 1.2;
+    color: #fff;
+    margin-bottom: 16px;
+  }
+
+  .hero h1 em { font-style: italic; color: var(--accent); }
+
+  .hero-desc {
+    color: var(--text-muted);
+    font-size: 14px;
+    max-width: 540px;
+  }
+
+  .hero-meta {
+    display: flex;
+    gap: 24px;
+    margin-top: 24px;
+    flex-wrap: wrap;
+  }
+
+  .hero-stat {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+  }
+
+  .hero-stat span { color: var(--text-muted); }
+
+  /* ── SECTION ── */
+  .section {
+    margin-bottom: 72px;
+    scroll-margin-top: 24px;
+  }
+
+  .section-num {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 0.15em;
+    margin-bottom: 8px;
+  }
+
+  .section h2 {
+    font-family: var(--sans);
+    font-size: 20px;
+    font-weight: 600;
+    color: #fff;
+    margin-bottom: 4px;
+    letter-spacing: -0.02em;
+  }
+
+  .section-tagline {
+    font-size: 12px;
+    color: var(--text-muted);
+    font-style: italic;
+    margin-bottom: 24px;
+    font-family: var(--serif);
+  }
+
+  /* ── INTERNALS BOX ── */
+  .internals {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 20px 24px;
+    margin-bottom: 16px;
+  }
+
+  .internals-title {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--accent);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+
+  .internals p { font-size: 13px; color: var(--text); line-height: 1.75; }
+
+  /* ── FLOW DIAGRAM ── */
+  .flow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0;
+    margin: 16px 0;
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+
+  .flow-step {
+    background: #1a1a1a;
+    border: 1px solid var(--border-light);
+    padding: 6px 12px;
+    color: var(--text);
+    white-space: nowrap;
+  }
+
+  .flow-arrow {
+    color: var(--text-dim);
+    padding: 0 4px;
+    font-size: 14px;
+  }
+
+  /* ── CARDS ROW ── */
+  .cards { display: grid; gap: 12px; margin-bottom: 16px; }
+  .cards.two { grid-template-columns: 1fr 1fr; }
+  .cards.three { grid-template-columns: 1fr 1fr 1fr; }
+
+  .card {
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 16px;
+  }
+
+  .card-label {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+
+  .card-label.use { color: var(--green); }
+  .card-label.gotcha { color: var(--red); }
+  .card-label.instead { color: var(--blue); }
+  .card-label.example { color: var(--accent); }
+
+  .card p, .card ul { font-size: 12px; color: var(--text-muted); line-height: 1.65; }
+  .card ul { padding-left: 14px; }
+  .card ul li { margin-bottom: 3px; }
+  .card strong { color: var(--text); font-weight: 500; }
+
+  /* ── CODE ── */
+  pre {
+    background: #0a0a0a;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 16px 20px;
+    overflow-x: auto;
+    margin-bottom: 16px;
+    scrollbar-width: thin;
+  }
+
+  code {
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.7;
+    color: #c8c8c8;
+  }
+
+  .kw { color: #c792ea; }
+  .ann { color: #82aaff; }
+  .str { color: #c3e88d; }
+  .cm { color: #546e7a; font-style: italic; }
+  .cls { color: #ffcb6b; }
+  .num { color: #f78c6c; }
+
+  p code, li code {
+    font-family: var(--mono);
+    font-size: 11px;
+    background: #1a1a1a;
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 3px;
+    color: #c8c8c8;
+  }
+
+  /* ── DIVIDER ── */
+  .divider {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 32px 0;
+  }
+
+  /* ── PHASE LIST ── */
+  .phase-list { list-style: none; }
+
+  .phase-item {
+    display: flex;
+    gap: 16px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+    align-items: flex-start;
+  }
+
+  .phase-num {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--accent);
+    min-width: 24px;
+    padding-top: 2px;
+  }
+
+  .phase-content strong {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text);
+    margin-bottom: 2px;
+  }
+
+  .phase-content span { font-size: 12px; color: var(--text-muted); }
+
+  /* ── WARN ── */
+  .warn {
+    border-left: 3px solid var(--red);
+    background: rgba(224,92,92,0.06);
+    padding: 12px 16px;
+    border-radius: 0 4px 4px 0;
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 16px;
+  }
+
+  .warn strong { color: var(--red); }
+
+  .tip {
+    border-left: 3px solid var(--green);
+    background: rgba(92,224,122,0.06);
+    padding: 12px 16px;
+    border-radius: 0 4px 4px 0;
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 16px;
+  }
+
+  .tip strong { color: var(--green); }
+
+  /* ── MOBILE TOGGLE ── */
+  .mobile-toggle {
+    display: none;
+    position: fixed;
+    top: 16px; left: 16px;
+    z-index: 200;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    width: 36px; height: 36px;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .mobile-toggle span {
+    display: block;
+    width: 16px; height: 1px;
+    background: var(--text-muted);
+    transition: 0.2s;
+  }
+
+  .overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.7);
+    z-index: 99;
+  }
+
+  /* ── RESPONSIVE ── */
+  @media (max-width: 768px) {
+    .sidebar {
+      transform: translateX(-100%);
+      transition: transform 0.25s ease;
+    }
+    .sidebar.open { transform: translateX(0); }
+    .overlay.show { display: block; }
+    .mobile-toggle { display: flex; }
+    .main { margin-left: 0; padding: 60px 20px 40px; }
+    .cards.two, .cards.three { grid-template-columns: 1fr; }
+    .flow { gap: 4px; }
+    .flow-step { font-size: 10px; padding: 4px 8px; }
+  }
+
+  @media (max-width: 480px) {
+    .main { padding: 60px 16px 40px; }
+    .hero h1 { font-size: 24px; }
+  }
+
+  /* ── SCROLLBAR ── */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border-light); border-radius: 3px; }
+
+  /* ── SEARCH ── */
+  .search-wrap { padding: 0 16px 16px; }
+  .search-input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 7px 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text);
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .search-input::placeholder { color: var(--text-dim); }
+  .search-input:focus { border-color: var(--accent); }
+
+  /* ── COPY BUTTON ── */
+  .code-wrap { position: relative; }
+  .copy-btn {
+    position: absolute;
+    top: 8px; right: 8px;
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--text-dim);
+    background: none;
+    border: 1px solid var(--border);
+    padding: 3px 8px;
+    border-radius: 3px;
+    cursor: pointer;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    transition: color 0.15s, border-color 0.15s;
+  }
+  .copy-btn:hover { color: var(--accent); border-color: var(--accent); }
+
+  /* ── TOC PROGRESS ── */
+  .progress-bar {
+    position: fixed;
+    top: 0; left: 0;
+    height: 2px;
+    background: var(--accent);
+    z-index: 999;
+    transition: width 0.1s;
+    width: 0%;
+  }
+</style>
+</head>
+<body>
+
+<div class="progress-bar" id="progress"></div>
+
+<button class="mobile-toggle" id="menuToggle" aria-label="Toggle menu">
+  <span></span><span></span><span></span>
+</button>
+<div class="overlay" id="overlay"></div>
+
+<div class="layout">
+  <!-- SIDEBAR -->
+  <nav class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <div class="sidebar-title">Spring Internals</div>
+      <div class="sidebar-sub">Interview Deep Dive · 2025</div>
+    </div>
+    <div class="search-wrap">
+      <input class="search-input" id="searchInput" placeholder="Filter topics…" autocomplete="off">
+    </div>
+    <div id="navContent">
+      <div class="nav-section-label">Core Container</div>
+      <a href="#ioc" class="nav-link">01 · IoC Container</a>
+      <a href="#bean-lifecycle" class="nav-link">02 · Bean Lifecycle</a>
+      <a href="#di" class="nav-link">03 · Dependency Injection</a>
+      <a href="#beanfactory" class="nav-link">04 · BeanFactory vs AppCtx</a>
+
+      <div class="nav-section-label">Spring AOP</div>
+      <a href="#aop" class="nav-link">05 · AOP Internals</a>
+      <a href="#proxies" class="nav-link">06 · JDK vs CGLIB Proxy</a>
+
+      <div class="nav-section-label">Spring MVC</div>
+      <a href="#dispatcher" class="nav-link">07 · DispatcherServlet</a>
+      <a href="#filters" class="nav-link">08 · Filter vs Interceptor</a>
+
+      <div class="nav-section-label">Spring Boot</div>
+      <a href="#autoconfig" class="nav-link">09 · Auto-Configuration</a>
+      <a href="#conditional" class="nav-link">10 · @Conditional</a>
+      <a href="#actuator" class="nav-link">11 · Actuator Internals</a>
+
+      <div class="nav-section-label">Data & Tx</div>
+      <a href="#transactions" class="nav-link">12 · Transaction Mgmt</a>
+      <a href="#jpa" class="nav-link">13 · Spring Data JPA</a>
+
+      <div class="nav-section-label">Security & Events</div>
+      <a href="#security" class="nav-link">14 · Security Filter Chain</a>
+      <a href="#events" class="nav-link">15 · Event System</a>
+      <a href="#scopes" class="nav-link">16 · Bean Scopes</a>
+    </div>
+  </nav>
+
+  <!-- MAIN -->
+  <main class="main">
+    <div class="hero">
+      <div class="hero-label">// interview preparation · internals edition</div>
+      <h1>Spring & Spring Boot<br><em>Under the Hood</em></h1>
+      <p class="hero-desc">
+        Not what annotations do — but <em>how</em> they actually work internally. Every section includes real internal mechanics, gotchas that trip up seniors, and smarter alternatives.
+      </p>
+      <div class="hero-meta">
+        <div class="hero-stat">TOPICS <span>16</span></div>
+        <div class="hero-stat">LEVEL <span>Senior / Principal</span></div>
+        <div class="hero-stat">FOCUS <span>Internals + Gotchas</span></div>
+      </div>
+    </div>
+
+    <!-- ── 01 IoC ── -->
+    <div class="section" id="ioc">
+      <div class="section-num">01</div>
+      <h2>IoC Container</h2>
+      <p class="section-tagline">Inversion of Control — who creates your objects</p>
+
+      <div class="internals">
+        <div class="internals-title">How it works internally</div>
+        <p>
+          The IoC container is fundamentally a <strong>registry + factory + dependency resolver</strong>. When the container starts, it reads
+          <code>BeanDefinition</code> objects — metadata blueprints describing class, scope, constructor args, and init/destroy methods.
+          It stores these in a <code>BeanDefinitionRegistry</code> (usually a <code>DefaultListableBeanFactory</code>).
+          On first access (or eagerly for singletons), it calls <code>BeanFactory.getBean()</code>, which triggers
+          instantiation, dependency resolution, and initialization in a strict pipeline.
+          The final bean is cached in a three-level cache to handle <strong>circular dependencies</strong>.
+        </p>
+      </div>
+
+      <div class="flow">
+        <div class="flow-step">ClassPath Scan</div><div class="flow-arrow">→</div>
+        <div class="flow-step">BeanDefinition</div><div class="flow-arrow">→</div>
+        <div class="flow-step">BeanDefinitionRegistry</div><div class="flow-arrow">→</div>
+        <div class="flow-step">BeanFactory.getBean()</div><div class="flow-arrow">→</div>
+        <div class="flow-step">Singleton Cache</div>
+      </div>
+
+      <div class="cards two">
+        <div class="card">
+          <div class="card-label use">Where to use</div>
+          <p>Managing complex object graphs with many collaborators. When you need lifecycle management, AOP, and scoping.</p>
+        </div>
+        <div class="card">
+          <div class="card-label gotcha">Gotcha</div>
+          <p><strong>Circular dependency</strong> with constructor injection → Spring throws <code>BeanCurrentlyInCreationException</code>. Field injection silently "works" via the third-level cache but hides a design flaw.</p>
+        </div>
+      </div>
+
+      <div class="tip"><strong>Smart move:</strong> Restructure circular deps using <code>@Lazy</code> on one side, or break the cycle by extracting a shared dependency into a new bean. Never rely on field injection to resolve cycles.</div>
+    </div>
+
+    <!-- ── 02 BEAN LIFECYCLE ── -->
+    <div class="section" id="bean-lifecycle">
+      <div class="section-num">02</div>
+      <h2>Bean Lifecycle</h2>
+      <p class="section-tagline">12 phases between new() and garbage collection</p>
+
+      <div class="internals">
+        <div class="internals-title">How it works internally</div>
+        <p>
+          Spring's <code>AbstractAutowireCapableBeanFactory.doCreateBean()</code> orchestrates every bean through a deterministic pipeline.
+          <code>BeanPostProcessor</code>s are applied <em>twice</em> — before and after initialization — and this is exactly how
+          AOP proxies are woven in: <code>AbstractAutoProxyCreator</code> (a BeanPostProcessor) replaces the original bean with a proxy
+          during <code>postProcessAfterInitialization()</code>.
+        </p>
+      </div>
+
+      <ul class="phase-list">
+        <li class="phase-item"><div class="phase-num">01</div><div class="phase-content"><strong>Instantiation</strong><span>Constructor called (or factory method)</span></div></li>
+        <li class="phase-item"><div class="phase-num">02</div><div class="phase-content"><strong>Property Population</strong><span>Dependencies injected via setters / fields</span></div></li>
+        <li class="phase-item"><div class="phase-num">03</div><div class="phase-content"><strong>*Aware interfaces</strong><span>BeanNameAware, ApplicationContextAware, etc.</span></div></li>
+        <li class="phase-item"><div class="phase-num">04</div><div class="phase-content"><strong>BeanPostProcessor::before</strong><span>Pre-init processing — validation hooks</span></div></li>
+        <li class="phase-item"><div class="phase-num">05</div><div class="phase-content"><strong>@PostConstruct / afterPropertiesSet()</strong><span>Custom init logic runs here</span></div></li>
+        <li class="phase-item"><div class="phase-num">06</div><div class="phase-content"><strong>Custom init-method</strong><span>If declared in @Bean(initMethod=…)</span></div></li>
+        <li class="phase-item"><div class="phase-num">07</div><div class="phase-content"><strong>BeanPostProcessor::after ← AOP HERE</strong><span>Proxies replace the original bean instance</span></div></li>
+        <li class="phase-item"><div class="phase-num">08</div><div class="phase-content"><strong>Bean Ready (Singleton Cache)</strong><span>Stored in singletonObjects map</span></div></li>
+        <li class="phase-item"><div class="phase-num">09</div><div class="phase-content"><strong>@PreDestroy / destroy()</strong><span>On container shutdown</span></div></li>
+      </ul>
+
+      <div class="warn"><strong>⚠ Gotcha:</strong> Calling overridable methods in <code>@PostConstruct</code> on proxied beans can be dangerous — the proxy hasn't been applied yet at that stage. <code>@PostConstruct</code> runs on the <em>raw</em> bean, so <code>@Transactional</code> methods called inside it won't have a transaction.</div>
+
+      <div class="cards two">
+        <div class="card">
+          <div class="card-label gotcha">Gotcha</div>
+          <p>If a <code>BeanPostProcessor</code> depends on a bean that itself requires a <code>BeanPostProcessor</code>, Spring creates that bean <strong>early</strong>, bypassing the post-processor chain — no AOP, no validation.</p>
+        </div>
+        <div class="card">
+          <div class="card-label instead">Use instead</div>
+          <p>Prefer <code>@PostConstruct</code> over <code>InitializingBean</code> (couples to Spring). Prefer <code>@PreDestroy</code> over <code>DisposableBean</code>.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── 03 DI ── -->
+    <div class="section" id="di">
+      <div class="section-num">03</div>
+      <h2>Dependency Injection</h2>
+      <p class="section-tagline">Constructor vs Setter vs Field — the difference is not just style</p>
+
+      <div class="internals">
+        <div class="internals-title">How it works internally</div>
+        <p>
+          Spring uses <code>AutowiredAnnotationBeanPostProcessor</code> to process <code>@Autowired</code>.
+          It uses reflection — <code>Field.set()</code> for field injection, bypassing the constructor entirely.
+          Constructor injection is handled by <code>ConstructorResolver</code> which picks the right constructor via
+          <code>AutowireUtils.sortConstructors()</code>. For <code>@Qualifier</code>, Spring narrows candidates from
+          <code>DefaultListableBeanFactory.findAutowireCandidates()</code> using name-matching, then type.
+        </p>
+      </div>
+
+      <div class="cards three">
+        <div class="card">
+          <div class="card-label use">Constructor Injection</div>
+          <ul>
+            <li>Immutable dependencies</li>
+            <li>Null-safe at compile time</li>
+            <li>Testable without Spring</li>
+            <li><strong>Preferred for required deps</strong></li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-label use">Setter Injection</div>
+          <ul>
+            <li>Optional dependencies</li>
+            <li>Re-injectable at runtime</li>
+            <li>Useful for circular deps (last resort)</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-label gotcha">Field Injection</div>
+          <ul>
+            <li>Cannot be tested without Spring</li>
+            <li>Hidden dependencies</li>
+            <li>Allows null deps silently</li>
+            <li><strong>Avoid in production code</strong></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="code-wrap">
+        <button class="copy-btn" onclick="copyCode(this)">copy</button>
+        <pre><code><span class="cm">// ✅ Constructor injection — immutable, testable</span>
+<span class="ann">@Service</span>
+<span class="kw">public class</span> <span class="cls">OrderService</span> {
+    <span class="kw">private final</span> <span class="cls">PaymentGateway</span> gateway;
+    <span class="kw">private final</span> <span class="cls">InventoryService</span> inventory;
+
+    <span class="cm">// No @Autowired needed if single constructor (Spring 4.3+)</span>
+    <span class="kw">public</span> <span class="cls">OrderService</span>(<span class="cls">PaymentGateway</span> gateway, <span class="cls">InventoryService</span> inventory) {
+        <span class="kw">this</span>.gateway = gateway;
+        <span class="kw">this</span>.inventory = inventory;
+    }
+}
+
+<span class="cm">// ❌ Field injection — hides deps, untestable without context</span>
+<span class="ann">@Service</span>
+<span class="kw">public class</span> <span class="cls">OrderService</span> {
+    <span class="ann">@Autowired</span> <span class="kw">private</span> <span class="cls">PaymentGateway</span> gateway; <span class="cm">// bad</span>
+}</code></pre>
+      </div>
+    </div>
+
+    <!-- ── 04 BEANFACTORY ── -->
+    <div class="section" id="beanfactory">
+      <div class="section-num">04</div>
+      <h2>BeanFactory vs ApplicationContext</h2>
+      <p class="section-tagline">One is a factory. The other is a framework.</p>
+
+      <div class="internals">
+        <div class="internals-title">How it works internally</div>
+        <p>
+          <code>BeanFactory</code> (<code>DefaultListableBeanFactory</code>) is the raw IoC engine — lazy, minimal.
+          <code>ApplicationContext</code> wraps it and adds: event publishing (<code>ApplicationEventMulticaster</code>),
+          i18n (<code>MessageSource</code>), resource loading, AOP auto-proxy creation,
+          and eager singleton initialization. <code>AnnotationConfigApplicationContext</code> additionally boots
+          a <code>ClassPathBeanDefinitionScanner</code> and <code>AnnotatedBeanDefinitionReader</code>.
+        </p>
+      </div>
+
+      <div class="cards two">
+        <div class="card">
+          <div class="card-label example">BeanFactory</div>
+          <ul>
+            <li>Beans created lazily on first <code>getBean()</code></li>
+            <li>No event publishing</li>
+            <li>No annotation processing</li>
+            <li>Lower memory — use in embedded / unit tests</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-label use">ApplicationContext</div>
+          <ul>
+            <li>Eagerly initializes singletons on startup</li>
+            <li>Full AOP, events, i18n, resource loading</li>
+            <li>Detects <code>BeanPostProcessor</code>s automatically</li>
+            <li><strong>Always use this in production</strong></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="warn"><strong>⚠ Gotcha:</strong> If you use <code>BeanFactory</code> directly, <code>BeanPostProcessor</code>s are NOT auto-detected — you must register them manually. This means no <code>@Autowired</code>, no <code>@Value</code> processing.</div>
+    </div>
+
+    <!-- ── 05 AOP ── -->
+    <div class="section" id="aop">
+      <div class="section-num">05</div>
+      <h2>AOP Internals</h2>
+      <p class="section-tagline">AspectJ pointcuts, advice chains, and how Spring weaves them</p>
+
+      <div class="internals">
+        <div class="internals-title">How it works internally</div>
+        <p>
+          Spring AOP is <strong>proxy-based, runtime weaving</strong> — NOT bytecode manipulation (unlike AspectJ).
+          When the container starts, <code>AnnotationAwareAspectJAutoProxyCreator</code> (a <code>BeanPostProcessor</code>)
+          scans for <code>@Aspect</code> beans. For each candidate bean, it evaluates pointcut expressions using
+          <code>AspectJExpressionPointcut</code>. If matched, it wraps the bean in a JDK dynamic proxy or CGLIB proxy.
+          All advice types (<code>@Before</code>, <code>@Around</code>, etc.) are converted to
+          <code>MethodInterceptor</code>s and chained in a <code>ReflectiveMethodInvocation</code> — like a linked list of filters.
+        </p>
+      </div>
+
+      <div class="flow">
+        <div class="flow-step">@Aspect bean</div><div class="flow-arrow">→</div>
+        <div class="flow-step">Pointcut match</div><div class="flow-arrow">→</div>
+        <div class="flow-step">Advisor list built</div><div class="flow-arrow">→</div>
+        <div class="flow-step">Proxy created</div><div class="flow-arrow">→</div>
+        <div class="flow-step">Interceptor chain</div><div class="flow-arrow">→</div>
+        <div class="flow-step">Target method</div>
+      </div>
+
+      <div class="code-wrap">
+        <button class="copy-btn" onclick="copyCode(this)">copy</button>
+        <pre><code><span class="ann">@Around</span>(<span class="str">"execution(* com.app.service.*.*(..))"</span>)
+<span class="kw">public</span> Object logTime(<span class="cls">ProceedingJoinPoint</span> pjp) <span class="kw">throws</span> Throwable {
+    <span class="kw">long</span> start = <span class="cls">System</span>.currentTimeMillis();
+    <span class="cm">// Everything BEFORE pjp.proceed() = @Before advice</span>
+    Object result = pjp.proceed(); <span class="cm">// actual method call</span>
+    <span class="cm">// Everything AFTER = @AfterReturning</span>
+    log.info(<span class="str">"Took {}ms"</span>, <span class="cls">System</span>.currentTimeMillis() - start);
+    <span class="kw">return</span> result;
+}</code></pre>
+      </div>
+
+      <div class="warn"><strong>⚠ Gotcha — Self-invocation:</strong> Calling an <code>@Transactional</code> (or any AOP-proxied) method from within the <em>same class</em> bypasses the proxy completely. The call goes directly to <code>this</code>, not through the proxy. AOP never fires.</div>
+
+      <div class="card">
+        <div class="card-label instead">Fix for self-invocation</div>
+        <p>Inject the bean into itself (<code>@Autowired ApplicationContext ctx; ctx.getBean(MyService.class).txMethod()</code>), extract to a separate class, or switch to compile-time AspectJ weaving (<code>spring-aspects</code>).</p>
+      </div>
+    </div>
+
+    <!-- ── 06 PROXIES ── -->
+    <div class="section" id="proxies">
+      <div class="section-num">06</div>
+      <h2>JDK vs CGLIB Proxy</h2>
+      <p class="section-tagline">Two different proxy strategies with very different implications</p>
+
+      <div class="internals">
+        <div class="internals-title">How it works internally</div>
+        <p>
+          <strong>JDK Dynamic Proxy</strong>: Uses <code>java.lang.reflect.Proxy.newProxyInstance()</code>.
+          Creates a proxy class at runtime that implements the <em>same interfaces</em> as the target.
+          All calls dispatch via <code>InvocationHandler.invoke()</code>. Requires the target to implement at least one interface.<br><br>
+          <strong>CGLIB Proxy</strong>: Subclasses the target class at runtime using bytecode generation (now built into Spring, was previously a separate lib).
+          Overrides each non-final method to insert the interceptor chain. Works on concrete classes.
+          Spring Boot defaults to CGLIB for <code>@Configuration</code> classes.
+        </p>
+      </div>
+
+      <div class="cards two">
+        <div class="card">
+          <div class="card-label example">JDK Dynamic Proxy</div>
+          <ul>
+            <li>Target must implement an interface</li>
+            <li>Faster to create</li>
+            <li>Smaller footprint</li>
+            <li>Cannot proxy final classes or methods</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-label example">CGLIB Proxy</div>
+          <ul>
+            <li>No interface required</li>
+            <li>Slower creation, faster invocation</li>
+            <li>Cannot proxy final classes or <code>private</code> methods</li>
+            <li>Default in Spring Boot (<code>@Configuration</code>)</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="warn"><strong>⚠ Gotcha:</strong> <code>@Configuration</code> classes use CGLIB so that <code>@Bean</code> method calls return the same singleton. If you use <code>@Configuration(proxyBeanMethods = false)</code> (lite mode), each <code>@Bean</code> call creates a new instance — big memory difference, but breaks inter-<code>@Bean</code> dependencies.</div>
+    </div>
+
+    <!-- ── 07 DISPATCHER ── -->
+    <div class="section" id="dispatcher">
+      <div class="section-num">07</div>
+      <h2>DispatcherServlet</h2>
+      <p class="section-tagline">The front controller that routes every HTTP request</p>
+
+      <div class="internals">
+        <div class="internals-title">How it works internally</div>
+        <p>
+          <code>DispatcherServlet</code> is a standard Java Servlet that Spring registers as the entry point.
+          On startup it initializes a <code>WebApplicationContext</code> and discovers 9 strategy beans:
+          <code>HandlerMapping</code>, <code>HandlerAdapter</code>, <code>ViewResolver</code>, etc.
+          Per request, <code>doDispatch()</code> finds the handler via <code>HandlerMapping</code>,
+          wraps it in a <code>HandlerExecutionChain</code> (handler + interceptors), delegates to a
+          <code>HandlerAdapter</code> (e.g. <code>RequestMappingHandlerAdapter</code>) which resolves method arguments
+          via <code>HandlerMethodArgumentResolver</code>s, invokes the method, then passes the result through
+          <code>HandlerMethodReturnValueHandler</code>s.
+        </p>
+      </div>
+
+      <div class="flow">
+        <div class="flow-step">HTTP Request</div><div class="flow-arrow">→</div>
+        <div class="flow-step">HandlerMapping</div><div class="flow-arrow">→</div>
+        <div class="flow-step">HandlerInterceptors (pre)</div><div class="flow-arrow">→</div>
+        <div class="flow-step">HandlerAdapter</div><div class="flow-arrow">→</div>
+        <div class="flow-step">@Controller method</div><div class="flow-arrow">→</div>
+        <div class="flow-step">ViewResolver / MessageConverter</div><div class="flow-arrow">→</div>
+        <div class="flow-step">Response</div>
+      </div>
+
+      <div class="cards two">
+        <div class="card">
+          <div class="card-label gotcha">Gotcha</div>
+          <p>Each <code>DispatcherServlet</code> has its own child <code>WebApplicationContext</code>. Beans in the child context can see the parent (root) context beans, but NOT vice versa. Defining <code>@Service</code>s in the servlet context causes them to be invisible to other servlets.</p>
+        </div>
+        <div class="card">
+          <div class="card-label use">Argument Resolvers</div>
+          <p>How <code>@RequestBody</code> works: <code>RequestResponseBodyMethodProcessor</code> uses <code>HttpMessageConverter</code>s (Jackson's <code>MappingJackson2HttpMessageConverter</code>) to deserialize the body. <code>@PathVariable</code> uses <code>PathVariableMethodArgumentResolver</code>.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── 08 FILTERS ── -->
+    <div class="section" id="filters">
+      <div class="section-num">08</div>
+      <h2>Filter vs Interceptor vs AOP</h2>
+      <p class="section-tagline">Three layers — knowing which to pick separates juniors from seniors</p>
+
+      <div class="internals">
+        <div class="internals-title">How it works internally</div>
+        <p>
+          <strong>Servlet Filters</strong> are in the Servlet container layer — they see raw <code>HttpServletRequest/Response</code> and fire before the <code>DispatcherServlet</code> even sees the request.
+          <strong>HandlerInterceptors</strong> are inside the Spring MVC layer — they have access to the chosen handler and <code>ModelAndView</code>.
+          <strong>AOP Advice</strong> is at the Spring bean layer — it intercepts method calls on Spring-managed beans, not HTTP requests.
+        </p>
+      </div>
+
+      <div class="cards three">
+        <div class="card">
+          <div class="card-label example">Filter (javax)</div>
+          <ul>
+            <li>Auth token extraction</li>
+            <li>Request/response logging</li>
+            <li>CORS headers</li>
+            <li>Compression</li>
+            <li>Access to raw bytes</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-label example">HandlerInterceptor</div>
+          <ul>
+            <li>Auth checks (knows the handler)</li>
+            <li>Locale/theme resolution</li>
+            <li>Performance metrics per endpoint</li>
+            <li>Access to <code>ModelAndView</code></li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-label example">AOP @Around</div>
+          <ul>
+            <li>Cross-cutting service logic</li>
+            <li>Caching, retry, circuit breaker</li>
+            <li>Method-level security</li>
+            <li>Transaction boundaries</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="tip"><strong>Rule of thumb:</strong> Filter for HTTP-level concerns. Interceptor for MVC-level concerns. AOP for business/service-level concerns.</div>
+    </div>
+
+    <!-- ── 09 AUTO-CONFIG ── -->
+    <div class="section" id="autoconfig">
+      <div class="section-num">09</div>
+      <h2>Auto-Configuration</h2>
+      <p class="section-tagline">How Spring Boot decides what to configure automatically</p>
+
+      <div class="internals">
+        <div class="internals-title">How it works internally</div>
+        <p>
+          <code>@SpringBootApplication</code> includes <code>@EnableAutoConfiguration</code> which imports
+          <code>AutoConfigurationImportSelector</code>. This reads
+          <code>META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports</code>
+          (Spring Boot 2.7+; previously <code>spring.factories</code>) — a flat list of ~140 auto-configuration classes.
+          Each class is annotated with <code>@Conditional*</code> annotations. Spring evaluates all conditions and
+          only instantiates configurations whose conditions pass. This is a <code>DeferredImportSelector</code>
+          so auto-configurations load <em>after</em> your <code>@Configuration</code> beans, letting you override them.
+        </p>
+      </div>
+
+      <div class="code-wrap">
+        <button class="copy-btn" onclick="copyCode(this)">copy</button>
+        <pre><code><span class="cm">// How a custom auto-configuration looks</span>
+<span class="ann">@AutoConfiguration</span>
+<span class="ann">@ConditionalOnClass</span>(<span class="cls">DataSource</span>.<span class="kw">class</span>)
+<span class="ann">@ConditionalOnMissingBean</span>(<span class="cls">DataSource</span>.<span class="kw">class</span>)
+<span class="ann">@EnableConfigurationProperties</span>(<span class="cls">DataSourceProperties</span>.<span class="kw">class</span>)
+<span class="kw">public class</span> <span class="cls">DataSourceAutoConfiguration</span> {
+
+    <span class="ann">@Bean</span>
+    <span class="kw">public</span> <span class="cls">DataSource</span> dataSource(<span class="cls">DataSourceProperties</span> props) {
+        <span class="kw">return</span> props.initializeDataSourceBuilder().build();
+    }
+}
+
+<span class="cm">// Register in META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports:</span>
+<span class="cm">// com.mylib.DataSourceAutoConfiguration</span></code></pre>
+      </div>
+
+      <div class="warn"><strong>⚠ Gotcha:</strong> Auto-configurations load as <code>DeferredImportSelector</code> — after your beans. But if your bean triggers another auto-config via <code>@Import</code>, ordering can be surprising. Use <code>@AutoConfigureBefore</code>/<code>@AutoConfigureAfter</code> to declare ordering explicitly.</div>
+
+      <div class="card">
+        <div class="card-label instead">Debugging auto-config</div>
+        <p>Run with <code>--debug</code> flag or add <code>logging.level.org.springframework.boot.autoconfigure=DEBUG</code>. Spring prints a CONDITIONS EVALUATION REPORT showing every auto-config and why it was applied or not.</p>
+      </div>
+    </div>
+
+    <!-- ── 10 CONDITIONAL ── -->
+    <div class="section" id="conditional">
+      <div class="section-num">10</div>
+      <h2>@Conditional Mechanics</h2>
+      <p class="section-tagline">The engine behind auto-configuration decisions</p>
+
+      <div class="internals">
+        <div class="internals-title">How it works internally</div>
+        <p>
+          Every <code>@Conditional</code> annotation maps to a <code>Condition</code> interface implementation.
+          During <code>ConfigurationClassParser</code> processing, Spring calls <code>Condition.matches()</code>
+          for each <code>@Conditional</code> on a class or method. The <code>ConditionContext</code> gives access
+          to the <code>BeanDefinitionRegistry</code>, <code>Environment</code>, <code>ResourceLoader</code>,
+          and <code>ClassLoader</code>. Conditions are evaluated lazily as beans are registered, not all upfront.
+        </p>
+      </div>
+
+      <div class="cards two">
+        <div class="card">
+          <div class="card-label example">Common Conditions</div>
+          <ul>
+            <li><code>@ConditionalOnClass</code> — class on classpath</li>
+            <li><code>@ConditionalOnMissingBean</code> — no bean of type registered yet</li>
+            <li><code>@ConditionalOnProperty</code> — property exists/equals value</li>
+            <li><code>@ConditionalOnWebApplication</code> — is a web app</li>
+            <li><code>@ConditionalOnExpression</code> — SpEL evaluates true</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-label gotcha">Gotcha</div>
+          <p><code>@ConditionalOnMissingBean</code> depends on bean registration order. If your bean is defined in an auto-config and another auto-config runs first registering the same type, yours won't load. Always declare explicit ordering.</p>
+        </div>
+      </div>
+
+      <div class="code-wrap">
+        <button class="copy-btn" onclick="copyCode(this)">copy</button>
+        <pre><code><span class="cm">// Custom @Conditional — e.g., only in production profile</span>
+<span class="kw">public class</span> <span class="cls">IsProductionCondition</span> <span class="kw">implements</span> <span class="cls">Condition</span> {
+    <span class="ann">@Override</span>
+    <span class="kw">public boolean</span> matches(<span class="cls">ConditionContext</span> ctx, <span class="cls">AnnotatedTypeMetadata</span> meta) {
+        <span class="kw">return</span> <span class="str">"prod"</span>.equals(ctx.getEnvironment().getProperty(<span class="str">"app.env"</span>));
+    }
+}
+
+<span class="ann">@Bean</span>
+<span class="ann">@Conditional</span>(<span class="cls">IsProductionCondition</span>.<span class="kw">class</span>)
+<span class="kw">public</span> <span class="cls">MetricsExporter</span> prodMetrics() { ... }</code></pre>
+      </div>
+    </div>
+
+    <!-- ── 11 ACTUATOR ── -->
+    <div class="section" id="actuator">
+      <div class="section-num">11</div>
+      <h2>Actuator Internals</h2>
+      <p class="section-tagline">How /actuator endpoints are registered and secured</p>
+
+      <div class="internals">
+        <div class="internals-title">How it works internally</div>
+        <p>
+          Each Actuator endpoint is a <code>@Bean</code> implementing <code>Endpoint&lt;T&gt;</code> or annotated with <code>@Endpoint</code>.
+          <code>WebMvcEndpointHandlerMapping</code> maps them under <code>/actuator/{id}</code>.
+          Exposure is controlled by <code>management.endpoints.web.exposure.include/exclude</code>.
+          The <code>HealthEndpoint</code> aggregates <code>HealthIndicator</code> beans using <code>CompositeHealthContributor</code>
+          — each data source, Redis, Kafka gets its own indicator. Security is applied via a separate
+          <code>SecurityFilterChain</code> with higher <code>@Order</code> than your app's chain.
+        </p>
+      </div>
+
+      <div class="warn"><strong>⚠ Gotcha:</strong> Exposing <code>management.endpoints.web.exposure.include=*</code> in production exposes <code>/actuator/env</code> (all properties, including secrets) and <code>/actuator/heapdump</code>. Always secure the management port separately or restrict endpoints explicitly.</div>
+
+      <div class="cards two">
+        <div class="card">
+          <div class="card-label use">Custom Health Indicator</div>
+          <pre style="background:transparent;border:none;padding:0;margin:4px 0 0"><code style="font-size:11px"><span class="ann">@Component</span>
+<span class="kw">public class</span> <span class="cls">PaymentHealthIndicator</span>
+    <span class="kw">implements</span> <span class="cls">HealthIndicator</span> {
+  <span class="kw">public</span> <span class="cls">Health</span> health() {
+    <span class="kw">return</span> gateway.isUp()
+      ? <span class="cls">Health</span>.up().build()
+      : <span class="cls">Health</span>.down()
+          .withDetail(<span class="str">"msg"</span>, <span class="str">"timeout"</span>)
+          .build();
+  }
+}</code></pre>
+        </div>
+        <div class="card">
+          <div class="card-label instead">Custom Endpoint</div>
+          <pre style="background:transparent;border:none;padding:0;margin:4px 0 0"><code style="font-size:11px"><span class="ann">@Endpoint</span>(id = <span class="str">"cache"</span>)
+<span class="ann">@Component</span>
+<span class="kw">public class</span> <span class="cls">CacheEndpoint</span> {
+  <span class="ann">@ReadOperation</span>
+  <span class="kw">public</span> <span class="cls">Map</span> cacheStats() {
+    <span class="kw">return</span> cacheManager.getStats();
+  }
+  <span class="ann">@DeleteOperation</span>
+  <span class="kw">public void</span> clearCache() {
+    cacheManager.clearAll();
+  }
+}</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── 12 TRANSACTIONS ── -->
+    <div class="section" id="transactions">
+      <div class="section-num">12</div>
+      <h2>Transaction Management</h2>
+      <p class="section-tagline">@Transactional is an AOP proxy — all its limitations follow from that</p>
+
+      <div class="internals">
+        <div class="internals-title">How it works internally</div>
+        <p>
+          <code>@Transactional</code> is processed by <code>TransactionInterceptor</code> (a <code>MethodInterceptor</code>),
+          which delegates to <code>PlatformTransactionManager</code>. The transaction is bound to the current thread via
+          <code>TransactionSynchronizationManager</code> using a <code>ThreadLocal&lt;Map&lt;DataSource, Connection&gt;&gt;</code>.
+          Propagation is handled by <code>AbstractPlatformTransactionManager.handleExistingTransaction()</code> —
+          e.g., <code>REQUIRES_NEW</code> suspends the current transaction, saves its state, creates a new one,
+          and resumes after the inner completes.
+        </p>
+      </div>
+
+      <div class="code-wrap">
+        <button class="copy-btn" onclick="copyCode(this)">copy</button>
+        <pre><code><span class="cm">// Propagation behaviors — know the difference</span>
+<span class="ann">@Transactional</span>(propagation = Propagation.REQUIRED)    <span class="cm">// default: join existing or create</span>
+<span class="ann">@Transactional</span>(propagation = Propagation.REQUIRES_NEW) <span class="cm">// always new tx, suspend current</span>
+<span class="ann">@Transactional</span>(propagation = Propagation.NESTED)       <span class="cm">// savepoint inside parent tx</span>
+<span class="ann">@Transactional</span>(propagation = Propagation.MANDATORY)    <span class="cm">// must have existing tx or throw</span>
+<span class="ann">@Transactional</span>(propagation = Propagation.NEVER)        <span class="cm">// must NOT have tx or throw</span>
+<span class="ann">@Transactional</span>(propagation = Propagation.NOT_SUPPORTED) <span class="cm">// suspend existing, run without tx</span>
+
+<span class="cm">// Rollback — checked exceptions do NOT rollback by default!</span>
+<span class="ann">@Transactional</span>(rollbackFor = Exception.<span class="kw">class</span>)  <span class="cm">// roll back on checked exceptions too</span></code></pre>
+      </div>
+
+      <div class="cards two">
+        <div class="card">
+          <div class="card-label gotcha">Gotcha 1 — Self-invocation</div>
+          <p>Calling a <code>@Transactional</code> method from another method in the same bean bypasses the proxy. No transaction starts. This is the #1 Spring interview trick question.</p>
+        </div>
+        <div class="card">
+          <div class="card-label gotcha">Gotcha 2 — Checked Exceptions</div>
+          <p>By default, Spring only rolls back on <code>RuntimeException</code> and <code>Error</code>. Checked exceptions (e.g., <code>IOException</code>) commit the transaction silently. Always use <code>rollbackFor = Exception.class</code>.</p>
+        </div>
+      </div>
+
+      <div class="warn"><strong>⚠ Gotcha 3 — private methods:</strong> <code>@Transactional</code> on a <code>private</code> method is silently ignored — CGLIB can't override private methods, so no proxy is created. Spring won't warn you. Method must be <code>public</code> and called via the proxy.</div>
+    </div>
+
+    <!-- ── 13 JPA ── -->
+    <div class="section" id="jpa">
+      <div class="section-num">13</div>
+      <h2>Spring Data JPA Internals</h2>
+      <p class="section-tagline">How findByEmailAndStatus() actually becomes SQL</p>
+
+      <div class="internals">
+        <div class="internals-title">How it works internally</div>
+        <p>
+          <code>JpaRepositoryFactory</code> creates a JDK dynamic proxy implementing your repository interface.
+          The proxy's <code>InvocationHandler</code> is <code>JdkDynamicAopProxy</code> backed by
+          <code>RepositoryFactorySupport</code>. Method calls are routed to <code>QueryExecutorMethodInterceptor</code>.
+          For derived query methods, <code>PartTreeJpaQuery</code> parses the method name using <code>PartTree</code>
+          (splitting on <code>And</code>, <code>Or</code>, <code>By</code>) into a criteria query, compiled
+          into a <code>CriteriaQuery</code> via JPA Criteria API on first call and cached for subsequent calls.
+        </p>
+      </div>
+
+      <div class="flow">
+        <div class="flow-step">findByEmail()</div><div class="flow-arrow">→</div>
+        <div class="flow-step">JDK Proxy invoke</div><div class="flow-arrow">→</div>
+        <div class="flow-step">PartTree parse</div><div class="flow-arrow">→</div>
+        <div class="flow-step">CriteriaQuery build</div><div class="flow-arrow">→</div>
+        <div class="flow-step">JPQL / SQL</div>
+      </div>
+
+      <div class="cards two">
+        <div class="card">
+          <div class="card-label gotcha">N+1 Problem</div>
+          <p><code>@OneToMany</code> lazy loads by default. Iterating a list of entities triggers N additional SELECTs. Always use <code>@EntityGraph</code> or <code>JOIN FETCH</code> in JPQL to batch-load associations.</p>
+        </div>
+        <div class="card">
+          <div class="card-label instead">Fix N+1</div>
+          <pre style="background:transparent;border:none;padding:0"><code style="font-size:11px"><span class="ann">@EntityGraph</span>(attributePaths = {<span class="str">"orders"</span>})
+<span class="cls">List</span>&lt;<span class="cls">Customer</span>&gt; findAll();
+
+<span class="cm">// or JPQL:</span>
+<span class="ann">@Query</span>(<span class="str">"SELECT c FROM Customer c JOIN FETCH c.orders"</span>)
+<span class="cls">List</span>&lt;<span class="cls">Customer</span>&gt; findAllWithOrders();</code></pre>
+        </div>
+      </div>
+
+      <div class="warn"><strong>⚠ Gotcha — Open Session in View:</strong> Spring Boot enables this by default. The JPA <code>EntityManager</code> stays open for the entire HTTP request, allowing lazy loading in views. But it silently issues queries in your view layer. Disable with <code>spring.jpa.open-in-view=false</code> and load data explicitly in service layer.</div>
+    </div>
+
+    <!-- ── 14 SECURITY ── -->
+    <div class="section" id="security">
+      <div class="section-num">14</div>
+      <h2>Security Filter Chain</h2>
+      <p class="section-tagline">Spring Security is just a very sophisticated chain of servlet filters</p>
+
+      <div class="internals">
+        <div class="internals-title">How it works internally</div>
+        <p>
+          <code>DelegatingFilterProxy</code> bridges the Servlet container to Spring's <code>FilterChainProxy</code>.
+          <code>FilterChainProxy</code> holds one or more <code>SecurityFilterChain</code>s. Per request,
+          it picks the first matching chain (by URL pattern) and delegates to its ordered list of <code>SecurityFilter</code>s.
+          Each filter is a link in the chain — <code>UsernamePasswordAuthenticationFilter</code> extracts credentials,
+          <code>AuthenticationManager</code> (via <code>ProviderManager</code>) tries each <code>AuthenticationProvider</code>,
+          on success sets the <code>Authentication</code> in <code>SecurityContextHolder</code>
+          (thread-local), then the chain continues.
+        </p>
+      </div>
+
+      <div class="flow">
+        <div class="flow-step">Request</div><div class="flow-arrow">→</div>
+        <div class="flow-step">DelegatingFilterProxy</div><div class="flow-arrow">→</div>
+        <div class="flow-step">FilterChainProxy</div><div class="flow-arrow">→</div>
+        <div class="flow-step">SecurityFilterChain</div><div class="flow-arrow">→</div>
+        <div class="flow-step">AuthenticationFilter</div><div class="flow-arrow">→</div>
+        <div class="flow-step">ProviderManager</div><div class="flow-arrow">→</div>
+        <div class="flow-step">SecurityContext</div>
+      </div>
+
+      <div class="code-wrap">
+        <button class="copy-btn" onclick="copyCode(this)">copy</button>
+        <pre><code><span class="cm">// Spring Security 6 — SecurityFilterChain bean (not WebSecurityConfigurerAdapter)</span>
+<span class="ann">@Bean</span>
+<span class="kw">public</span> <span class="cls">SecurityFilterChain</span> filterChain(<span class="cls">HttpSecurity</span> http) <span class="kw">throws</span> Exception {
+    <span class="kw">return</span> http
+        .csrf(<span class="cls">AbstractHttpConfigurer</span>::disable)
+        .sessionManagement(s -> s.sessionCreationPolicy(<span class="cls">STATELESS</span>))
+        .authorizeHttpRequests(auth -> auth
+            .requestMatchers(<span class="str">"/public/**"</span>).permitAll()
+            .anyRequest().authenticated()
+        )
+        .addFilterBefore(<span class="kw">new</span> <span class="cls">JwtAuthFilter</span>(jwtService), <span class="cls">UsernamePasswordAuthenticationFilter</span>.<span class="kw">class</span>)
+        .build();
+}</code></pre>
+      </div>
+
+      <div class="warn"><strong>⚠ Gotcha:</strong> <code>SecurityContextHolder</code> uses <code>ThreadLocal</code> by default — it does NOT propagate to child threads (e.g., <code>@Async</code> tasks). Use <code>SecurityContextHolder.setStrategyName(MODE_INHERITABLETHREADLOCAL)</code> or pass the context manually.</div>
+    </div>
+
+    <!-- ── 15 EVENTS ── -->
+    <div class="section" id="events">
+      <div class="section-num">15</div>
+      <h2>Spring Event System</h2>
+      <p class="section-tagline">Observer pattern baked into the ApplicationContext</p>
+
+      <div class="internals">
+        <div class="internals-title">How it works internally</div>
+        <p>
+          <code>ApplicationContext</code> implements <code>ApplicationEventPublisher</code>.
+          <code>publishEvent()</code> delegates to <code>SimpleApplicationEventMulticaster</code>,
+          which holds a list of <code>ApplicationListener</code>s registered at startup.
+          It resolves the event type and finds matching listeners using
+          <code>GenericApplicationListenerAdapter</code> with <code>ResolvableType</code> matching.
+          By default, events are <strong>synchronous and in the same thread</strong>.
+          To make them async, set an <code>Executor</code> on the multicaster or use <code>@Async</code> on the listener.
+        </p>
+      </div>
+
+      <div class="code-wrap">
+        <button class="copy-btn" onclick="copyCode(this)">copy</button>
+        <pre><code><span class="cm">// Define event</span>
+<span class="kw">public record</span> <span class="cls">OrderPlacedEvent</span>(<span class="cls">String</span> orderId, <span class="cls">String</span> email) {}
+
+<span class="cm">// Publish</span>
+<span class="ann">@Service</span>
+<span class="kw">public class</span> <span class="cls">OrderService</span> {
+    <span class="kw">private final</span> <span class="cls">ApplicationEventPublisher</span> publisher;
+
+    <span class="kw">public void</span> placeOrder(<span class="cls">Order</span> order) {
+        <span class="cm">// ... save order ...</span>
+        publisher.publishEvent(<span class="kw">new</span> <span class="cls">OrderPlacedEvent</span>(order.getId(), order.getEmail()));
+    }
+}
+
+<span class="cm">// Listen — synchronous by default</span>
+<span class="ann">@EventListener</span>
+<span class="kw">public void</span> sendConfirmation(<span class="cls">OrderPlacedEvent</span> event) { ... }
+
+<span class="cm">// Async listener — runs in different thread</span>
+<span class="ann">@Async</span>
+<span class="ann">@EventListener</span>
+<span class="kw">public void</span> sendEmailAsync(<span class="cls">OrderPlacedEvent</span> event) { ... }
+
+<span class="cm">// Transactional listener — fires only after tx commits</span>
+<span class="ann">@TransactionalEventListener</span>(phase = TransactionPhase.AFTER_COMMIT)
+<span class="kw">public void</span> onCommit(<span class="cls">OrderPlacedEvent</span> event) { ... }</code></pre>
+      </div>
+
+      <div class="tip"><strong>Smart use:</strong> <code>@TransactionalEventListener</code> is the correct tool for post-commit side effects (sending emails, pushing to queues). Events published without <code>@TransactionalEventListener</code> fire even if the transaction later rolls back — you'd send a confirmation email for a failed order.</div>
+    </div>
+
+    <!-- ── 16 SCOPES ── -->
+    <div class="section" id="scopes">
+      <div class="section-num">16</div>
+      <h2>Bean Scopes</h2>
+      <p class="section-tagline">Singleton is not always safe. Prototype is not always what you think.</p>
+
+      <div class="internals">
+        <div class="internals-title">How it works internally</div>
+        <p>
+          Scope is enforced by <code>AbstractBeanFactory.doGetBean()</code>. For <strong>singleton</strong>,
+          it checks the <code>singletonObjects</code> cache first. For <strong>prototype</strong>, it creates
+          a new instance every time via <code>createBean()</code> and returns it — Spring no longer tracks it,
+          so <code>@PreDestroy</code> is never called on prototypes. For web scopes (<code>request</code>, <code>session</code>),
+          a <code>ScopedProxyFactoryBean</code> creates a proxy that looks up the real bean from the
+          <code>RequestContextHolder</code> / <code>SessionContextHolder</code> on each invocation.
+        </p>
+      </div>
+
+      <div class="cards two">
+        <div class="card">
+          <div class="card-label gotcha">Prototype in Singleton</div>
+          <p>Injecting a <code>@Scope("prototype")</code> bean into a singleton means the singleton holds a reference to <em>one</em> prototype instance forever. You only ever get the same instance — no new prototype per use.</p>
+        </div>
+        <div class="card">
+          <div class="card-label instead">Fix it</div>
+          <ul>
+            <li>Inject <code>ApplicationContext</code> and call <code>getBean()</code> each time</li>
+            <li>Use <code>@Scope(proxyMode = ScopedProxyMode.TARGET_CLASS)</code></li>
+            <li>Use <code>ObjectProvider&lt;MyBean&gt;</code> — call <code>.getObject()</code> per use</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="code-wrap">
+        <button class="copy-btn" onclick="copyCode(this)">copy</button>
+        <pre><code><span class="cm">// ✅ ObjectProvider — cleanest solution for prototype in singleton</span>
+<span class="ann">@Service</span>
+<span class="kw">public class</span> <span class="cls">ReportService</span> {
+    <span class="kw">private final</span> <span class="cls">ObjectProvider</span>&lt;<span class="cls">ReportBuilder</span>&gt; builderProvider;
+
+    <span class="kw">public</span> <span class="cls">Report</span> generate() {
+        <span class="cls">ReportBuilder</span> builder = builderProvider.getObject(); <span class="cm">// new instance each call</span>
+        <span class="kw">return</span> builder.build();
+    }
+}
+
+<span class="ann">@Bean</span>
+<span class="ann">@Scope</span>(<span class="str">"prototype"</span>)
+<span class="kw">public</span> <span class="cls">ReportBuilder</span> reportBuilder() { <span class="kw">return new</span> <span class="cls">ReportBuilder</span>(); }</code></pre>
+      </div>
+
+      <div class="warn"><strong>⚠ Gotcha — Singleton thread safety:</strong> Singleton beans are shared across all threads. Any mutable instance state (fields not injected at startup) must be thread-safe. If you find yourself using <code>synchronized</code> inside a Spring service, reconsider the design.</div>
+    </div>
+
+    <!-- FOOTER -->
+    <hr class="divider">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding-bottom:40px;">
+      <div style="font-family:var(--mono);font-size:10px;color:var(--text-dim);letter-spacing:0.1em;">
+        SPRING INTERNALS · INTERVIEW REFERENCE · 2025
+      </div>
+      <div style="font-family:var(--mono);font-size:10px;color:var(--text-dim);">
+        16 topics · Production-grade knowledge
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script>
+  // ── MOBILE SIDEBAR ──
+  const menuToggle = document.getElementById('menuToggle');
+  const sidebar = document.getElementById('sidebar');
+  const overlay = document.getElementById('overlay');
+
+  menuToggle.addEventListener('click', () => {
+    sidebar.classList.toggle('open');
+    overlay.classList.toggle('show');
+  });
+
+  overlay.addEventListener('click', () => {
+    sidebar.classList.remove('open');
+    overlay.classList.remove('show');
+  });
+
+  // ── ACTIVE NAV ON SCROLL ──
+  const sections = document.querySelectorAll('.section');
+  const navLinks = document.querySelectorAll('.nav-link');
+  const progress = document.getElementById('progress');
+
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        const id = entry.target.id;
+        navLinks.forEach(l => l.classList.remove('active'));
+        const activeLink = document.querySelector(`.nav-link[href="#${id}"]`);
+        if (activeLink) {
+          activeLink.classList.add('active');
+          activeLink.scrollIntoView({ block: 'nearest' });
+        }
+      }
+    });
+  }, { rootMargin: '-20% 0px -70% 0px' });
+
+  sections.forEach(s => observer.observe(s));
+
+  // ── PROGRESS BAR ──
+  window.addEventListener('scroll', () => {
+    const doc = document.documentElement;
+    const scrolled = doc.scrollTop / (doc.scrollHeight - doc.clientHeight) * 100;
+    progress.style.width = scrolled + '%';
+  });
+
+  // ── SEARCH ──
+  const searchInput = document.getElementById('searchInput');
+  searchInput.addEventListener('input', () => {
+    const q = searchInput.value.toLowerCase();
+    navLinks.forEach(link => {
+      const text = link.textContent.toLowerCase();
+      link.style.display = (!q || text.includes(q)) ? '' : 'none';
+    });
+    document.querySelectorAll('.nav-section-label').forEach(label => {
+      // Show label if any sibling link is visible
+      let next = label.nextElementSibling;
+      let anyVisible = false;
+      while (next && !next.classList.contains('nav-section-label')) {
+        if (next.style.display !== 'none') anyVisible = true;
+        next = next.nextElementSibling;
+      }
+      label.style.display = anyVisible ? '' : 'none';
+    });
+  });
+
+  // ── COPY CODE ──
+  function copyCode(btn) {
+    const pre = btn.nextElementSibling;
+    const text = pre.textContent;
+    navigator.clipboard.writeText(text).then(() => {
+      const orig = btn.textContent;
+      btn.textContent = 'copied!';
+      btn.style.color = 'var(--green)';
+      setTimeout(() => {
+        btn.textContent = orig;
+        btn.style.color = '';
+      }, 1500);
+    });
+  }
+
+  // ── CLOSE SIDEBAR ON NAV CLICK (MOBILE) ──
+  navLinks.forEach(link => {
+    link.addEventListener('click', () => {
+      if (window.innerWidth <= 768) {
+        sidebar.classList.remove('open');
+        overlay.classList.remove('show');
+      }
+    });
+  });
+</script>
+</body>
+</html>
